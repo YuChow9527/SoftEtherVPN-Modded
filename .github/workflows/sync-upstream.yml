@@ -1,0 +1,50 @@
+name: Sync upstream and build output
+on:
+  schedule:
+    - cron: '0 3 * * *'        # 每天 UTC 03:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  MAIN_BRANCH: master          # 與上游同步的分支
+  MODDED_BRANCH: modded        # 你的修改分支
+  OUTPUT_BRANCH: output        # 自動生成的合併分支
+
+jobs:
+  sync-and-merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync fork
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: gh repo sync ${{ github.repository }} --branch "$MAIN_BRANCH"
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}   # 用 PAT 推送,才能觸發 linux.yml / windows.yml
+
+      - name: Build output branch
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin
+
+          # output 已包含最新的 master 和 modded,就跳過(不合併、不觸發構建)
+          if git rev-parse --verify -q "origin/$OUTPUT_BRANCH" >/dev/null \
+             && git merge-base --is-ancestor "origin/$MAIN_BRANCH" "origin/$OUTPUT_BRANCH" \
+             && git merge-base --is-ancestor "origin/$MODDED_BRANCH" "origin/$OUTPUT_BRANCH"; then
+            echo "output is already up to date"
+            exit 0
+          fi
+
+          # 從最新的 master 重建 output,再合併 modded(衝突時以 modded 為準)
+          git checkout -B "$OUTPUT_BRANCH" "origin/$MAIN_BRANCH"
+          git merge --no-ff -X theirs "origin/$MODDED_BRANCH" \
+            -m "Merge $MODDED_BRANCH into $OUTPUT_BRANCH"
+
+          # 推送 output:觸發 output 上的 linux.yml 和 windows.yml(push 事件)
+          git push --force origin "$OUTPUT_BRANCH"
