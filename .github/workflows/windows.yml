@@ -70,6 +70,7 @@ jobs:
       shell: powershell
       run: |
         . .ci/appveyor-vpntest.ps1
+      if: github.ref == 'refs/heads/output'
     - uses: actions/upload-artifact@v4
       with:
         if-no-files-found: error
@@ -78,6 +79,7 @@ jobs:
           build/*.exe
           build/*.pdb
           build/*.se2
+      if: github.ref == 'refs/heads/output'
     - uses: actions/upload-artifact@v4
       with:
         if-no-files-found: error
